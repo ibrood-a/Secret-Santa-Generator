@@ -8,13 +8,15 @@ export const metadata: Metadata = {
   alternates: { canonical: "/reset-password" }
 };
 
-export default function ResetPasswordPage({
-  searchParams
-}: {
-  searchParams: { token?: string; email?: string };
-}) {
-  const token = searchParams.token || "";
-  const email = searchParams.email || "";
+type ResetPasswordPageProps = {
+  // Next 15+ passes searchParams as a Promise; Next 16 removed synchronous access.
+  searchParams: Promise<{ token?: string | string[]; email?: string | string[] }>;
+};
+
+export default async function ResetPasswordPage({ searchParams }: ResetPasswordPageProps) {
+  const params = await searchParams;
+  const token = typeof params.token === "string" ? params.token : "";
+  const email = typeof params.email === "string" ? params.email : "";
 
   return (
     <main className="page-shell">

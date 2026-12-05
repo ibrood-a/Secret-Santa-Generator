@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
+import { getServerSession } from "next-auth";
 import { prisma } from "../../../lib/prisma";
+import { inviteBaseUrl, playLink } from "../../../lib/invites";
+import authOptions from "../../lib/authOptions";
+import HostGameControls from "../../../components/HostGameControls";
 
 type PageProps = { params: Promise<{ gameId: string }> };
 
@@ -13,13 +17,19 @@ export const metadata: Metadata = {
 
 export default async function GamePage({ params }: PageProps) {
   const { gameId } = await params;
+  const session = await getServerSession(authOptions);
+  const userId = session?.user?.id;
+  if (!userId) {
+    redirect("/login");
+  }
+
   const game = await prisma.game.findUnique({
     where: { id: gameId },
     select: {
       id: true,
       name: true,
       organizerName: true,
-      organizerEmail: true,
+      userId: true,
       participants: {
         orderBy: { name: "asc" },
         select: {
@@ -34,16 +44,13 @@ export default async function GamePage({ params }: PageProps) {
     }
   });
 
-  if (!game) {
+  // Only the host may see the private links; anyone else gets the same 404 as a missing game.
+  if (!game || game.userId !== userId) {
     notFound();
   }
 
   const headerList = await headers();
-  const origin = headerList.get("origin");
-  const baseUrl =
-    origin ||
-    process.env.APP_BASE_URL ||
-    `${process.env.VERCEL_URL ? "https://" : "http://"}${process.env.VERCEL_URL ?? "localhost:3000"}`;
+  const baseUrl = inviteBaseUrl(headerList.get("origin"));
 
   return (
     <main className="page-shell">
@@ -56,49 +63,30 @@ export default async function GamePage({ params }: PageProps) {
               </span>
               Host view
             </div>
-          <h2 style={{ margin: "10px 0 4px", letterSpacing: -0.02 }}>
-            {game.name} participants
-          </h2>
-          <p style={{ margin: 0, color: "var(--muted)" }}>
-            Created by {game.organizerName}. Share the unique invite links below. Guests cannot see other
-            matches.
-          </p>
-          <div style={{ marginTop: 6, color: "var(--muted)", fontSize: 13 }}>
-            App built by Jacob Kennedy.
+            <h2 style={{ margin: "10px 0 4px", letterSpacing: -0.02 }}>
+              {game.name} participants
+            </h2>
+            <p style={{ margin: 0, color: "var(--muted)" }}>
+              Created by {game.organizerName}. Share the unique invite links below. Guests cannot see other
+              matches.
+            </p>
+            <div style={{ marginTop: 6, color: "var(--muted)", fontSize: 13 }}>
+              App built by Jacob Kennedy.
+            </div>
           </div>
         </div>
-      </div>
 
-        <div className="status-grid">
-          {game.participants.map((p) => (
-            <div key={p.id} className="status-card" style={{ display: "grid", gap: 8 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <div style={{ fontWeight: 700 }}>{p.name}</div>
-                  <div style={{ color: "var(--muted)", fontSize: 13 }}>{p.email}</div>
-                </div>
-                <div style={{ color: "var(--muted)", fontSize: 14 }}>
-                  {p.hasDrawn ? "🎉 Drawn" : "⏳ Waiting"}
-                </div>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  gap: 8,
-                  alignItems: "center",
-                  flexWrap: "wrap"
-                }}
-              >
-                <code style={{ fontSize: 12, wordBreak: "break-all", flex: "1 1 auto" }}>
-                  {`${baseUrl}/play/${p.accessToken}`}
-                </code>
-              </div>
-              <div style={{ color: "var(--muted)", fontSize: 13 }}>
-                Wish list: {p.wishlist ? "Added" : "Not yet"}
-              </div>
-            </div>
-          ))}
-        </div>
+        <HostGameControls
+          gameId={game.id}
+          participants={game.participants.map((p) => ({
+            id: p.id,
+            name: p.name,
+            email: p.email,
+            hasDrawn: p.hasDrawn,
+            hasWishlist: Boolean(p.wishlist),
+            link: playLink(baseUrl, p.accessToken)
+          }))}
+        />
       </div>
     </main>
   );

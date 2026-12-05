@@ -7,6 +7,9 @@ export async function POST(_req: NextRequest, context: Params) {
   try {
     const { token } = await context.params;
     const result = await prisma.$transaction(async (tx) => {
+      // Lock this participant's row so a concurrent add/reshuffle can't change
+      // their match between reading it here and marking it as drawn.
+      await tx.$queryRaw`SELECT id FROM "Participant" WHERE "accessToken" = ${token} FOR UPDATE`;
       const participant = await tx.participant.findUnique({
         where: { accessToken: token },
         include: { assignedTo: true }

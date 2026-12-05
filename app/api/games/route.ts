@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth";
 import { prisma } from "../../../lib/prisma";
 import { buildAssignments } from "../../../lib/assignment";
 import authOptions from "../../lib/authOptions";
+import { inviteBaseUrl } from "../../../lib/invites";
 
 export async function POST(req: NextRequest) {
   try {
@@ -68,10 +69,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Add at least two participants." }, { status: 400 });
     }
 
-    const baseUrl =
-      req.headers.get("origin") ||
-      process.env.APP_BASE_URL ||
-      `${process.env.VERCEL_URL ? "https://" : "http://"}${process.env.VERCEL_URL ?? "localhost:3000"}`;
+    const baseUrl = inviteBaseUrl(req.headers.get("origin"));
 
     const game = await prisma.$transaction(async (tx) => {
       const createdGame = await tx.game.create({
@@ -134,7 +132,7 @@ export async function POST(req: NextRequest) {
     // Send invites (best-effort; don't fail the request if emails fail)
     const inviteResults: { email: string; status: string; detail?: string }[] = [];
     const mailToken = process.env.MAILTRAP_API_TOKEN || process.env.MAILTRAP_TOKEN;
-    const fromEmail = process.env.MAIL_FROM_ADDRESS || "invite@giftswap.site";
+    const fromEmail = process.env.MAIL_FROM_ADDRESS || "invite@giftswap.fyi";
     if (mailToken) {
       await Promise.all(
         game.participants.map(async (p) => {
